@@ -65,8 +65,9 @@ An agent is left awake when:
 
 "Visible" counts every window of the Herdr app running the mod. All of these
 are checked again right before the quit is typed, and for an idle agent the
-quit is refused if the agent started working meanwhile. See
-[Known limits](#known-limits) for the few cases this doesn't cover.
+quit is refused if the agent started working meanwhile (not OpenCode's, which
+is a key press). See [Known limits](#known-limits) for the few cases this
+doesn't cover.
 
 ## Supported agents
 
@@ -74,10 +75,38 @@ quit is refused if the agent started working meanwhile. See
 |---|---|---|---|
 | Claude Code | supported | `/exit` | `claude --resume <id>` |
 | Codex | **experimental**, untested | `/quit` | `codex resume <id>` |
+| OpenCode 2 | supported | `ctrl+d` | `opencode --session <id>` |
 
 Other agents can be added in [`mods/agent-sleep/adapters.js`](mods/agent-sleep/adapters.js):
 an adapter says how to find the session of a running process, how to spot a
 draft in the prompt, how to quit and how to resume.
+
+## OpenCode
+
+Needs the [agent-resume](https://github.com/thuanlm215/herdr-agent-resume) mod
+with its OpenCode plugin: OpenCode runs every session in one shared service, so
+only its TUI knows which one a terminal shows, and that plugin writes it on the
+terminal. Without it, OpenCode agents stay awake.
+
+An OpenCode agent is also left awake when:
+
+- its session is running a turn, has background shells or sub-agents, has
+  input not delivered yet, or waits for an answer to a question or a
+  permission (asked with `opencode api get`; if that fails, it stays awake);
+- its screen isn't a session with an empty prompt: a draft, the home screen,
+  shell mode, or a dialog open over the prompt;
+- it was started with launch flags (`--auto`, `--server`, ...), which the
+  resume command would drop.
+
+It leaves with the `ctrl+d` key, not `/exit`: OpenCode sends `/exit` to the model
+when the prompt holds anything, even only spaces or newlines that look empty.
+`ctrl+d` quits only from an empty prompt, so such a screen just stays awake, and
+the key isn't pressed there again until the agent's status has changed.
+
+agent-resume already brings running sessions back after a restart, so this mod
+keeps no record of running OpenCode agents. A session you also open elsewhere
+while it sleeps shows in both terminals once you wake it: waking looks only at
+its own terminal.
 
 ## Claude Code: turn prompt suggestions off
 
@@ -135,6 +164,21 @@ Block props: `"fit": true` sizes the Agents and Sleeping blocks to their rows
 both the older `agents` mod and the Agents list of Herdr's layout since
 0.1.19, whose folds it counts as open); `"demo": true`
 shows sample rows and does nothing (used for `preview.png`).
+
+Settings a block may also give:
+
+```json
+{ "mod": "agent-sleep", "props": { "agents": ["opencode"], "delay": 60, "wakeOnFocus": true } }
+```
+
+`agents` limits which agents sleep (`claude`, `codex`, `opencode`; all when
+absent). `delay` (5, 10, 20, 60 or 0 for off) and `wakeOnFocus` are where the
+two header switches start; a click there overrides them. `install.sh --props`
+takes the `props` object alone and writes it into the block:
+
+```sh
+./install.sh --props '{"agents":["opencode"],"delay":60,"wakeOnFocus":true}' <layout>
+```
 
 ## Uninstall
 
@@ -199,15 +243,16 @@ inside it, not a `-c` script), in the agent's folder, and the old shell no
 longer runs; the line check above still applies.
 
 A restart also kills the agents that were running. Each check notes the
-session of every running agent on its terminal (the `live` labels: one file
+session of every running Claude Code or Codex agent on its terminal (the `live` labels: one file
 read per agent, a label write only when something changed). A terminal that
 comes back on a new shell with those labels, its old shell gone, joins
 Sleeping (tooltip: "Stopped by a restart") and a toast says so; click it to
 resume. Back on the same shell instead (you quit the agent yourself), the
 labels are just dropped.
 
-Only well-formed session ids (UUIDs) are ever typed into a shell, so a label
-set by something else can't run a command.
+Only session ids of the labels' own agent's shape (a UUID; `ses_…` for
+OpenCode) are ever typed into a shell, so a label set by something else can't
+run a command.
 
 ## Known limits
 
@@ -218,9 +263,13 @@ Typing at the wrong moment:
   your text can end up in front of it on the same line.
 - If you start typing into an agent in the second between the last check and
   the quit, the quit is sent after your text, which submits both as a prompt.
+  Not OpenCode: its quit key submits nothing (with the cursor inside the text
+  it deletes the character after it, as ctrl+d does there).
 - An agent marked done (finished, not looked at yet) has no last-moment guard
   against starting work again: the checks a moment before the quit are all
-  there is.
+  there is. OpenCode has none when idle either (a key can't be conditional): if
+  a turn starts in that instant, the screen closes and the turn carries on in
+  OpenCode's service.
 - The quit and the resume wait for a pause in your typing. If you keep typing
   elsewhere for a long time, they can be sent well after the last check.
 - When you wake an agent, text typed into its shell in the instant between
@@ -283,6 +332,9 @@ Agents and shells:
 - Agents on other machines (`hc machine`) are put to sleep only by the mod
   running on their machine. This copy lists them (with the machine's name,
   read every 30 s) and wakes them.
+- OpenCode's prompt, dialogs and shell mode are told apart from the screen, as
+  observed on OpenCode 2.4.5. A later version that draws them differently
+  keeps agents awake, or may need an update.
 - Linux and macOS. Codex session lookup reads `/proc` and is Linux only.
 
 ## License

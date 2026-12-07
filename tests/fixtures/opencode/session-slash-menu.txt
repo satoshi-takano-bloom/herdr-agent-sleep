@@ -1,0 +1,25 @@
+  ┃
+  ┃  Reply with exactly: ok
+  ┃
+
+     ok
+
+     Build · Sonnet 5.5 · 981ms · 181.8 tok/s
+
+
+  ┃ /agents       Switch agent                                                                                                                                                                       ┃
+  ┃ /auth         Connect an integration                                                                                                                                                             ┃
+  ┃ /automation   create an automation, or list, pause, resume and delete this project's automations                                                                                                 ┃
+  ┃ /btw          One-shot answer from the session's context without adding to the conversation                                                                                                      ┃
+  ┃ /cd           Change working directory                                                                                                                                                           ┃
+  ┃ /clear        Clear session                                                                                                                                                                      ┃
+  ┃ /compact      Compact session                                                                                                                                                                    ┃
+  ┃ /connect      Connect an integration                                                                                                                                                             ┃
+  ┃ /continue     Switch session                                                                                                                                                                     ┃
+  ┃ /copy         Copy last assistant message                                                                                                                                                        ┃
+  ┃
+  ┃  /
+  ┃
+  ┃  Build · Sonnet 5.5 Claude Agent · max
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /home/me/demo    ctrl+p commands

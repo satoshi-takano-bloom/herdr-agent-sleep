@@ -2,9 +2,11 @@
 //
 // An adapter answers four questions for the agent it handles:
 //   - matches(agent, terminal): is this terminal running that agent?
-//   - session(pid):             which session is that process on? (id + start time)
+//   - session(pid, terminal):   which session is that process on? (id + start time)
+//   - owns(id):                 is this the shape of its session ids?
 //   - hasDraft(screen):         is there unsent text in its prompt?
-//   - quit / resume(id):        what to type to leave, what command brings it back.
+//   - quit or quitKeys:         what to type, or which keys to press, to leave.
+//   - resume(id):               what command brings it back.
 //                               (uninstall.sh mirrors resume, the foreground name and the
 //                               session lookup in Python: keep both in step.)
 //
@@ -15,8 +17,11 @@ import { exec, home, readTextFile } from "herdr";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const UUID_RE = new RegExp(`^${UUID}$`);
-// Session ids end up in a command typed into a shell: only well-formed ones pass.
-export const isSessionId = (id) => typeof id === "string" && UUID_RE.test(id);
+// Session ids end up in a command typed into a shell: only well-formed ones
+// pass, each agent's own shape (`owns` below).
+const isUuid = (id) => typeof id === "string" && UUID_RE.test(id);
+const isOpenCodeId = (id) => typeof id === "string" && /^ses_[0-9A-Za-z]{20,40}$/.test(id);
+export const isSessionId = (id) => ADAPTERS.some((a) => a.owns(id));
 
 // A draft is any text in the prompt: after the marker on its line, and, when
 // the prompt sits in a box, on the lines below it up to the box's border (a
@@ -70,6 +75,54 @@ async function claudeBackgroundWork(screen, pid) {
   return r.stdout.split("\n").some((l) => /\s(bash|sh|zsh|fish|dash)$/.test(l.trim()));
 }
 
+// OpenCode's prompt is a box of "┃" lines closed by "╹▀▀▀". From the bottom:
+// "<agent> · <model>", a blank line, then the input with its padding. Only that
+// exact empty shape counts as no draft: not typed text, not the home screen's
+// placeholder, not shell mode ("Shell"), and not a dialog opened over it (the
+// box below still looks empty, but the dialog's header ends with "esc").
+function openCodeHasDraft(screen) {
+  const lines = screen.split("\n").map((l) => l.trimEnd());
+  if (lines.some((l) => /\S\s{3,}esc$/.test(l))) return true;
+  let end = lines.length - 1;
+  while (end >= 0 && !/^\s*╹▀/.test(lines[end])) end--;
+  if (end < 0) return true;
+  const left = lines[end].indexOf("╹");
+  // The box's width: what a sidebar shows to its right isn't the prompt.
+  const width = lines[end].slice(left + 1).match(/^▀*/)[0].length;
+  const box = [];
+  for (let i = end - 1; i >= 0 && lines[i].indexOf("┃") === left && !lines[i].slice(0, left).trim(); i--) {
+    box.push(lines[i].slice(left + 1, left + 1 + width).trim());
+  }
+  if (box.length < 4 || !box[0].includes(" · ")) return true;
+  return box.slice(1).some((l) => l !== "");
+}
+
+// What the shared service says about a session. Quitting the TUI wouldn't kill
+// its work, but it would then run unseen. Anything listed, any error and any
+// unexpected answer mean "may be working": stay awake.
+async function openCodeBusy(_screen, _pid, id) {
+  const ask = async (path) => {
+    const r = await exec("opencode", ["api", "get", path], { timeout: 10_000 });
+    return r.code === 0 ? JSON.parse(r.stdout).data : null;
+  };
+  try {
+    const active = await ask("/api/session/active");
+    if (!active || typeof active !== "object" || Array.isArray(active) || id in active) return true;
+    for (const path of [
+      `/api/experimental/job?sessionID=${id}&descendants=true`, // background shells and sub-agents
+      `/api/session/${id}/inbox`, // input not delivered yet
+      `/api/session/${id}/form`, // questions waiting for an answer
+      `/api/session/${id}/permission`,
+    ]) {
+      const waiting = await ask(path);
+      if (!Array.isArray(waiting) || waiting.length > 0) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export const ADAPTERS = [
   {
     id: "claude",
@@ -86,13 +139,14 @@ export const ADAPTERS = [
         const s = JSON.parse(raw);
         // `status` is Claude's own: "idle", "busy" (a turn or a background
         // sub-agent running), "shell" (background shells running).
-        return isSessionId(s.sessionId) ? { id: s.sessionId, startedAt: s.startedAt ?? null, status: s.status ?? null } : null;
+        return isUuid(s.sessionId) ? { id: s.sessionId, startedAt: s.startedAt ?? null, status: s.status ?? null } : null;
       } catch {
         return null;
       }
     },
     hasDraft: draftAfter("❯", "─"),
     hasBackgroundWork: claudeBackgroundWork,
+    owns: isUuid,
     quit: "/exit",
     resume: (id) => `claude --resume ${id}`,
   },
@@ -115,12 +169,52 @@ export const ADAPTERS = [
     // reads as a draft and Codex agents simply stay awake.
     hasDraft: draftAfter("›"),
     hasBackgroundWork: async () => false, // unknown for Codex
+    owns: isUuid,
     quit: "/quit",
     resume: (id) => `codex resume ${id}`,
   },
+  {
+    id: "opencode",
+    name: "OpenCode",
+    icon: "icons/opencode.svg",
+    experimental: false,
+    matches: (agent, terminal) => agent.app === "opencode" && terminal.foreground?.name === "opencode",
+    isRunning: (terminal) => terminal.foreground?.name === "opencode",
+    // No `live` labels: agent-resume already brings running OpenCode sessions
+    // back after a restart, and two restorers could open one session twice.
+    live: false,
+    // OpenCode runs every session in one shared service, so only its TUI knows
+    // which one a terminal shows. agent-resume's TUI plugin notes it on the
+    // terminal (`agent-resume` label); that note is the session.
+    async session(pid, terminal) {
+      let note;
+      try {
+        note = JSON.parse(terminal?.labels?.["agent-resume"] ?? "");
+      } catch {
+        return null;
+      }
+      if (note?.agent !== "opencode" || note.pid !== pid) return null;
+      // Launch flags the resume command would drop (--auto, --server...), or no
+      // record of them: stay awake.
+      if (note.args_unread || !Array.isArray(note.args) || note.args.length > 0) return null;
+      return isOpenCodeId(note.session) ? { id: note.session, startedAt: note.at ?? null, status: null } : null;
+    },
+    owns: isOpenCodeId,
+    hasDraft: openCodeHasDraft,
+    hasBackgroundWork: openCodeBusy,
+    // A key, not "/exit": OpenCode sends "/exit" as a message when the prompt
+    // holds anything, even only spaces or newlines, which look empty on screen.
+    // ctrl+d quits from an empty prompt only; otherwise it leaves the text there
+    // (ctrl+c would clear it).
+    quitKeys: ["ctrl+d"],
+    resume: (id) => `opencode --session ${id}`,
+  },
 ];
 
-export const adapterFor = (agent, terminal) => ADAPTERS.find((a) => a.matches(agent, terminal)) ?? null;
+// `only`: the adapter ids a layout allows to sleep (`props.agents`); every
+// agent when it says nothing, none when it says something else.
+export const adapterFor = (agent, terminal, only) =>
+  ADAPTERS.find((a) => (only === undefined || (Array.isArray(only) && only.includes(a.id))) && a.matches(agent, terminal)) ?? null;
 // Unknown ids (a newer version, a typo, a forged label) get no adapter: never
 // resume a session with another agent's command.
 export const adapterById = (id) => ADAPTERS.find((a) => a.id === id) ?? null;

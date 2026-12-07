@@ -1,0 +1,24 @@
+  ┃
+  ┃  Reply with exactly: ok
+  ┃
+
+     ok
+
+     Build · Sonnet 5.5 · 981ms · 181.8 tok/s
+
+
+                                                            Search sessions in demo                                                      esc
+
+                                                            Today
+                                                        ┃ ▪ Reply with exactly: ok
+
+
+                                                            all projects ctrl+a             pin/unpin ctrl+f   delete ctrl+d   rename ctrl+r
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · Sonnet 5.5 Claude Agent · max
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /home/me/demo    ctrl+p commands

@@ -10,7 +10,8 @@ resumes it with its whole conversation.
 
 - A block under the `agents` block of the sidebar, weight 0.5 next to its
   weight 1, background `chrome`, text 13 px.
-- Header, 30 px high, 16 px side padding, text 11 px medium `dim`:
+- Header, at least 30 px high (the chips go to a second line when the
+  sidebar is narrow), 16 px side padding, text 11 px medium `dim`:
   "Sleeping", the count, and on the right three chips: the order ("by
   space", "longest" or "newest"), how agents wake ("wake on
   click" in `dim`, or "wake on focus" in `foreground`) and the delay ("after
@@ -76,9 +77,25 @@ resumes it with its whole conversation.
   background shells only → `shell` there, `done` in Herdr, footer `2 shells`. The screen is read with `hc read` and no
   history (`--lines 0`), which never scrolls a full-screen program. Re-check all of that, and that the foreground pid is the one the
   session came from, right before acting.
+- OpenCode (`app` `opencode`, foreground `opencode`): the session is the
+  `agent-resume` label (`session`) when its `pid` is the foreground one and it
+  has no launch flags; ids are `ses_…`, checked per agent like UUIDs for the
+  others. No draft only when the box closed by `╹▀▀▀` holds blank lines above
+  `<agent> · <model>` and no line ends with a dialog's `esc`. Busy when
+  `opencode api get` lists the session as active, or has a background job
+  (descendants too), undelivered input, a pending form or permission, or the
+  call fails. Quit with the `ctrl+d` key (`hc keys`; `/exit` would be sent to
+  the model if the prompt held spaces or newlines, and `ctrl+c` would clear
+  them). If the key didn't quit it, note the status time on the terminal
+  (`agent-sleep.stayed`) and don't press it again until the status changes. Resume `opencode --session <id>` (it keeps the session's
+  folder from any shell). No `live` labels: agent-resume restores running ones
+  after a restart.
+- The block's props may set `agents` (which adapters may sleep), `delay` and
+  `wakeOnFocus` (the header switches' starting values).
 - Then: write the labels with `agent-sleep.state=quitting`, type the quit
   command (`hc send --if idle` for an idle agent, so it is refused if the agent
-  started working; a refused or failed send keeps `quitting`, and
+  started working; an agent that quits by a key gets `hc keys`, which has no
+  such guard; a refused or failed send keeps `quitting`, and
   settle() decides after 2 min), wait up to 60 s (`cx.sleep`; exit hooks can
   be slow) for its shell in the foreground (the pid in `agent-sleep.shell`,
   written with the other labels: no other shell is ever read or typed into),
@@ -149,7 +166,7 @@ resumes it with its whole conversation.
   types; read again right before typing), read
   the shell's last line once more and, if it is still exactly
   `agent-sleep.prompt` (nothing typed there, including since the focus),
-  type the resume command (UUID-checked) and clear `agent-sleep.unseen`. On a
+  type the resume command (its id shape checked) and clear `agent-sleep.unseen`. On a
   mismatch or a failed send the state goes back to asleep, unseen kept, with
   the toast. After the send, poll every 250 ms (up to 30 s) and drop the
   labels as soon as the agent runs with that session. A waking row whose
@@ -258,7 +275,7 @@ resumes it with its whole conversation.
   copy of the mod runs then, and the app can't write `shared.json` back.
   Terminals keep running in herdr-core. Then: for every local terminal of
   `hc ls --all` (finished ones keep labels; `hidden_finished` or a failed `hc`
-  is reported, never read as "nothing to do") with a UUID session and a known
+  is reported, never read as "nothing to do") with a well-formed session and a known
   agent (the sleep labels, else the `live` ones of a running agent), print
   and save its folder (`agent-sleep.cwd` / `.live-cwd`, else the terminal's)
   and resume command in `.agent-sleep-backup/<date>/sleeping.txt`: one per
@@ -313,6 +330,8 @@ resumes it with its whole conversation.
     uuid of the `rollout-*.jsonl` file the process holds open
     (`exec("ls", ["-l", "/proc/<pid>/fd"])`); draft after `›`; `/quit`;
     `codex resume <id>`.
+  - OpenCode 2: see How it behaves; session from the `agent-resume` label,
+    `ctrl+d`, `opencode --session <id>`.
 - State: terminal labels `agent-sleep` (session id), `agent-sleep.agent`,
   `agent-sleep.title`, `agent-sleep.since`, `agent-sleep.unseen`,
   `agent-sleep.state` + `agent-sleep.at`, `agent-sleep.prompt`,
@@ -357,7 +376,8 @@ resumes it with its whole conversation.
   a `-c` script can (and is skipped).
 - Labels before the quit, never after: a quit that outlives the wait (or an
   app reload) must not lose the session id.
-- Session ids are typed into a shell: accept UUIDs only, everywhere.
+- Session ids are typed into a shell: accept only the labels' own agent's
+  shape (a UUID, or `ses_…` for OpenCode), everywhere.
 - Never type into a sleeping terminal's shell unless its last line is the one
   recorded at sleep time: `hc send` pastes after whatever the person typed
   there, and presses Enter. A shell prompt that changes by itself (a clock)
@@ -381,12 +401,24 @@ resumes it with its whole conversation.
   counts as a draft. Claude Code's grey prompt suggestions read as drafts
   too (`hc read` has no colors): users turn them off.
 - Never send ctrl+c or esc to clear the prompt: that discards a draft.
+- OpenCode's prompt box still looks empty under an open dialog, and typed text
+  goes to the dialog: look for its `esc` header, not only at the box.
+- OpenCode sends `/exit` as a message when the prompt holds only spaces or
+  newlines, which can't be told from empty: leave it with `ctrl+d`, which quits
+  an empty prompt only. In its session list `ctrl+d` means delete (twice to
+  confirm): keep the dialog check, and never press the key twice in one idle
+  spell.
+- A named import of an export the running app lacks stops the whole mod from
+  loading: read newer ones (`layoutOptions`) from the module namespace.
 - An agent that is its terminal's own program (`hc run -- claude`) ends the
   terminal when it quits: skip it.
 
 ## Done when
 
-- `herdr-app check mods/agent-sleep` passes.
+- `herdr-app check mods/agent-sleep` passes, and `node --test tests/*.test.mjs`.
+- An idle OpenCode session with an empty prompt, not on screen, quits after the
+  delay and shows in Sleeping; clicking it opens the same session, with no new
+  message in it. With a draft, a dialog or a background shell it stays awake.
 - With space-folders and a folder holding a space with a sleeping agent,
   "by space" shows that agent under the space's header, under the folder's;
   with another machine known, under "This computer" or that machine's header.
