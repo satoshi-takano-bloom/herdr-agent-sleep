@@ -162,4 +162,4 @@ EOF
 
 herdr-app do layout.switch "{\"name\":\"$layout\"}" >/dev/null
 echo "Layout backup: $backups/$layout.json"
-echo "Done: layout '$layout' shows the Sleeping list. Idle agents sleep after 5 min (click 'after 5m' to change)."
+echo "Done: layout '$layout' shows the Sleeping list. Its header shows how long agents stay idle before they sleep (click to change)."
