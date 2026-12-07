@@ -37,7 +37,9 @@
 
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { agents, terminals, panes, spaces, machines, focused, theme, run, hc, exec, readTextFile, shared, setShared, notify, nextCommand, layout, layoutOptions, props, window } from "herdr";
+import { agents, terminals, panes, spaces, machines, focused, theme, run, hc, exec, readTextFile, shared, setShared, notify, nextCommand, layout, props, window } from "herdr";
+// Newer than some apps this runs in (0.1.18 has none): a named import would stop the mod loading.
+import * as host from "herdr";
 import { adapterFor, adapterById, isSessionId } from "./adapters.js";
 import { MARK, hasFolders, placeSpaces } from "./folders.js";
 
@@ -55,6 +57,7 @@ const L = {
   waker: `${LABEL}.waker`,
   shell: `${LABEL}.shell`,
   lost: `${LABEL}.lost`,
+  stayed: `${LABEL}.stayed`, // status_ms when a quit key didn't quit the agent
 };
 const ALL_LABELS = Object.values(L);
 // A running agent's session, kept apart from the sleep labels: clearing those
@@ -173,7 +176,7 @@ function sheetAgentsHeight() {
   const byPriority = shared("agents.sort") !== "grouped";
   const groups = new Set(list.map((a) => (a.pinned ? "pinned" : byPriority ? a.status ?? "idle" : a.space)));
   const listed = new Set(list.map((a) => a.address));
-  const subs = layoutOptions?.()?.helpers === "folded" ? 0
+  const subs = host.layoutOptions?.()?.helpers === "folded" ? 0
     : terminals().filter((t) => t.state === "live" && t.parent && !listed.has(t.address)).length;
   return 36 + groups.size * (ROW + 4) + list.length * ROW + subs * SUB_ROW + 8;
 }
@@ -241,9 +244,19 @@ function demoTree(list) {
   return { headers: true, sections };
 }
 
+// What the layout block sets (`agents`, `delay` in minutes, `wakeOnFocus`),
+// read with Herdr's `props()`: `init` gets no layout props. A click in the list
+// still overrides the last two.
+const settings = () => props() ?? {};
 const delay = () => {
   const d = shared(DELAY_KEY);
-  return DELAYS.includes(d) ? d : DEFAULT_DELAY;
+  if (DELAYS.includes(d)) return d;
+  const set = settings().delay;
+  return DELAYS.includes(set) ? set : DEFAULT_DELAY;
+};
+const focusWakes = () => {
+  const v = shared(FOCUS_WAKE_KEY);
+  return typeof v === "boolean" ? v : settings().wakeOnFocus === true;
 };
 
 const sortMode = () => {
@@ -789,7 +802,7 @@ export default class AgentSleep extends View {
     // Another machine's rows are a snapshot: gone with the machine.
     const ready = readyMachines();
     return [...this.labelled(), ...this.remote].filter((t) => {
-      if (!isSessionId(t.labels[L.session]) || !adapterById(t.labels[L.agent])) return false;
+      if (!adapterById(t.labels[L.agent])?.owns(t.labels[L.session])) return false;
       if (!local(t.address) && !ready.has(machineOf(t.address))) return false;
       return !awake.has(t.address);
     });
@@ -849,6 +862,10 @@ export default class AgentSleep extends View {
         }
         const adapter = adapterById(labels[L.agent]);
         if (!adapter) continue; // an agent this version doesn't know: leave it alone
+        if (!adapter.owns(sessionId)) {
+          await clearLabels(s.address); // another agent's id: tampered with
+          continue;
+        }
         const state = labels[L.state];
         // `at` is written with `state` in one label call: missing or garbage
         // means tampered with, so count it as timed out.
@@ -868,13 +885,15 @@ export default class AgentSleep extends View {
             if (adapter.isRunning(t)) {
               // The same conversation: it never quit. Another one: it did,
               // then the person started a new agent there.
-              const running = await adapter.session(t.foreground.pid);
+              const running = await adapter.session(t.foreground.pid, t);
               if (running?.id !== sessionId) this.replaced(s.address, adapter, sessionId);
               await clearLabels(s.address);
+              // A label, so a reload or another window doesn't press the key again.
+              if (adapter.quitKeys && running?.id === sessionId) await setLabels(s.address, { [L.stayed]: t.status_ms });
             } else await this.finishSleep(cx, s.address, at);
           }
         } else if (adapter.isRunning(t)) {
-          const running = await adapter.session(t.foreground.pid);
+          const running = await adapter.session(t.foreground.pid, t);
           if (!running) {
             // Starting up, or stuck before its session exists (a trust
             // question). Time that from the first time it's seen running.
@@ -933,16 +952,16 @@ export default class AgentSleep extends View {
           // New here, or another process: find it again.
           const { ok, t } = await getTerminal(a.address);
           if (!ok || !t || !underShell(t)) continue;
-          const adapter = adapterFor(a, t);
-          if (!adapter) continue;
-          session = await adapter.session(t.foreground.pid);
+          const adapter = adapterFor(a, t, settings().agents);
+          if (!adapter || adapter.live === false) continue;
+          session = await adapter.session(t.foreground.pid, t);
           if (!session) continue; // starting up: next check
           c = { pid: t.foreground.pid, agent: adapter.id, cwd: t.foreground.cwd ?? "", shell: await shellOf(t.foreground.pid, t) };
           this.live.set(a.address, c);
         }
         // No shell to come back to (its terminal's own program, a script):
         // nothing a restart could hand back.
-        if (!c.shell || !isSessionId(session.id)) continue;
+        if (!c.shell || !adapterById(c.agent)?.owns(session.id)) continue;
         const title = cleanTitle(a.title);
         const want = {
           [LV.session]: session.id,
@@ -978,7 +997,7 @@ export default class AgentSleep extends View {
         const sessionId = labels[LV.session];
         const adapter = adapterById(labels[LV.agent]);
         if (!sessionId || labels[L.session]) continue;
-        if (!isSessionId(sessionId) || !adapter) {
+        if (!adapter?.owns(sessionId)) {
           await setLabels(m.address, NO_LIVE); // not ours, or tampered with
           continue;
         }
@@ -1041,7 +1060,7 @@ export default class AgentSleep extends View {
     const { ok, t } = await getTerminal(address);
     const sid = ok ? t?.labels?.[L.session] : null;
     const adapter = ok ? adapterById(t?.labels?.[L.agent]) : null;
-    if (isSessionId(sid) && adapter) cmd = adapter.resume(sid);
+    if (adapter?.owns(sid)) cmd = adapter.resume(sid);
     if (!cmd) {
       notify({ title: "Nothing to copy", body: `${address} has no sleeping agent any more.`, level: "info" });
       return;
@@ -1078,8 +1097,12 @@ export default class AgentSleep extends View {
       const st = t.status?.state;
       if (st !== "done" && st !== "idle") return null;
       if (!t.status_ms || Date.now() - t.status_ms < wait) return null;
+      // A quit key that didn't quit isn't pressed again until the agent has
+      // worked again: whatever took it must not get a second one (in OpenCode's
+      // session list a second ctrl+d deletes).
+      if (t.labels?.[L.stayed] === String(t.status_ms)) return null;
       if (!underShell(t)) return null;
-      const adapter = adapterFor(a, t);
+      const adapter = adapterFor(a, t, settings().agents);
       return adapter ? { a, t, adapter, st } : null;
     };
 
@@ -1087,8 +1110,8 @@ export default class AgentSleep extends View {
     if (!first) return;
     const { t, adapter } = first;
     const pid = t.foreground.pid;
-    const session = await adapter.session(pid);
-    if (!session || !isSessionId(session.id)) return;
+    const session = await adapter.session(pid, t);
+    if (!session || !adapter.owns(session.id)) return;
     if (session.startedAt && Date.now() - session.startedAt < wait) return;
     // The agent's own word, when it gives one: anything but idle means work runs.
     if (session.status && session.status !== "idle") return;
@@ -1097,11 +1120,16 @@ export default class AgentSleep extends View {
     // full-screen program.
     const screen = await hc(["read", address]);
     if (screen.code !== 0 || adapter.hasDraft(screen.stdout)) return;
-    if (await adapter.hasBackgroundWork(screen.stdout, pid)) return;
+    if (await adapter.hasBackgroundWork(screen.stdout, pid, session.id)) return;
     const shell = await shellOf(pid, t);
     if (!shell) return;
     const last = await stillOk();
     if (!last || last.t.foreground?.pid !== pid) return;
+    // The same process may have switched conversations meanwhile, and a draft
+    // may have been typed while the checks above ran: look once more.
+    if ((await adapter.session(pid, last.t))?.id !== session.id) return;
+    const again = await hc(["read", address]);
+    if (again.code !== 0 || adapter.hasDraft(again.stdout)) return;
 
     // Labels first: if the quit is slow or the app reloads, settle() finishes
     // the job and the session id is never lost.
@@ -1125,8 +1153,11 @@ export default class AgentSleep extends View {
     this.preQuit.set(address, shown[shown.length - 1] ?? "");
     // `--if idle` refuses if the agent started working since the last check.
     // An agent Herdr marks "done" isn't "idle" to herdr-core, so the guard
-    // only applies to idle ones; done ones rely on the checks above.
-    const send = await hc(["send", ...(last.st === "idle" ? ["--if", "idle"] : []), address, adapter.quit]);
+    // only applies to idle ones; done ones rely on the checks above, as do
+    // agents left with keys (`hc keys` has no such guard).
+    const send = adapter.quitKeys
+      ? await hc(["keys", address, ...adapter.quitKeys])
+      : await hc(["send", ...(last.st === "idle" ? ["--if", "idle"] : []), address, adapter.quit]);
     if (send.code !== 0) {
       // Refused, or failed after typing: keep `quitting` and let settle()
       // decide. Still the same session after 2 min → labels dropped; quit →
@@ -1188,9 +1219,8 @@ export default class AgentSleep extends View {
   wake(s, cx, { quiet = false } = {}) {
     if (isDemo()) return;
     const sessionId = s.labels[L.session];
-    if (!isSessionId(sessionId) || s.labels[L.state] || this.wakingHere(s.address)) return; // quitting or waking
     const adapter = adapterById(s.labels[L.agent]);
-    if (!adapter) return;
+    if (!adapter?.owns(sessionId) || s.labels[L.state] || this.wakingHere(s.address)) return; // quitting or waking
     const cmd = adapter.resume(sessionId);
     // Show it at once: the row says "waking…" and its tab comes up from the
     // click on. Text typed there before the command is caught by the line
@@ -1305,7 +1335,7 @@ export default class AgentSleep extends View {
         this.dropRemote(address);
         return;
       }
-      const running = await adapter.session(t.foreground.pid);
+      const running = await adapter.session(t.foreground.pid, t);
       if (running?.id !== sessionId) continue; // not started yet, or settle() will handle it
       if (!this.claim(address)) return;
       try {
@@ -1338,10 +1368,10 @@ export default class AgentSleep extends View {
     this.focusSeen = now;
     if (now) this.focusBased = true;
     const gen = ++this.focusGen;
-    if (first || !now || shared(FOCUS_WAKE_KEY) !== true || !list.some((s) => s.address === now)) return;
+    if (first || !now || !focusWakes() || !list.some((s) => s.address === now)) return;
     cx.spawn(async (cx) => {
       await cx.sleep(FOCUS_WAKE_MS);
-      if (gen !== this.focusGen || this.focusTarget() !== now || window()?.active === false || shared(FOCUS_WAKE_KEY) !== true) return;
+      if (gen !== this.focusGen || this.focusTarget() !== now || window()?.active === false || !focusWakes()) return;
       const s = this.sleeping().find((x) => x.address === now);
       if (s && !s.labels[L.state]) this.wake(s, cx, { quiet: true });
     });
@@ -1403,7 +1433,7 @@ export default class AgentSleep extends View {
 
   toggleFocusWake() {
     if (isDemo()) return;
-    setShared(FOCUS_WAKE_KEY, shared(FOCUS_WAKE_KEY) !== true);
+    setShared(FOCUS_WAKE_KEY, !focusWakes());
   }
 
   cycleDelay() {
@@ -1603,8 +1633,9 @@ export default class AgentSleep extends View {
         h_flex()
           .id("sleep-header")
           .px(16)
-          .h(30)
+          .min_h(30)
           .pt(8)
+          .flex_wrap() // a narrow sidebar: the switches go to a second line
           .flex_none()
           .gap(6)
           .items_center()
@@ -1621,13 +1652,13 @@ export default class AgentSleep extends View {
             .on_click(() => this.cycleSort())
             .child(SORT_LABEL[sort]))
           .child(div().id("sleep-focus").px(5).rounded(4).cursor_pointer()
-            .text_color(shared(FOCUS_WAKE_KEY) === true ? t.foreground : t.dim)
+            .text_color(focusWakes() ? t.foreground : t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
-            .tooltip(shared(FOCUS_WAKE_KEY) === true
+            .tooltip(focusWakes()
               ? "Focusing a sleeping agent's pane wakes it (click to turn off)"
               : "Wake a sleeping agent when its pane gets focus (click to turn on)")
             .on_click(() => this.toggleFocusWake())
-            .child(shared(FOCUS_WAKE_KEY) === true ? "wake on focus" : "wake on click"))
+            .child(focusWakes() ? "wake on focus" : "wake on click"))
           .child(div().id("sleep-delay").px(5).rounded(4).cursor_pointer().text_color(t.dim)
             .hover((s) => s.bg(t.hover).text_color(t.foreground))
             .tooltip("Sleep idle agents after… (click to change)")

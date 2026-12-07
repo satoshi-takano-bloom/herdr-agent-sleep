@@ -51,11 +51,12 @@ import json, os, re, subprocess, sys
 backups, home = sys.argv[1], sys.argv[2]
 UUID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 # Mirror mods/agent-sleep/adapters.js (`resume`, the foreground name in
-# `isRunning`, `session`): keep both in step.
-RESUME = {"claude": "claude --resume {}", "codex": "codex resume {}"}
-PROGRAM = {"claude": "claude", "codex": "codex"}
+# `isRunning`, `session`, `owns`): keep both in step.
+RESUME = {"claude": "claude --resume {}", "codex": "codex resume {}", "opencode": "opencode --session {}"}
+PROGRAM = {"claude": "claude", "codex": "codex", "opencode": "opencode"}
+ID = {"claude": UUID, "codex": UUID, "opencode": re.compile(r"^ses_[0-9A-Za-z]{20,40}$")}
 KEYS = ["agent-sleep"] + [f"agent-sleep.{k}" for k in
-        ("agent", "title", "since", "unseen", "state", "at", "prompt", "waker", "cwd", "viewed", "shell", "lost",
+        ("agent", "title", "since", "unseen", "state", "at", "prompt", "waker", "cwd", "viewed", "shell", "lost", "stayed",
          "live", "live-agent", "live-cwd", "live-title", "live-shell")]
 
 def hc(*args):
@@ -67,9 +68,14 @@ def as_json(r):
     except ValueError:
         return None
 
-def running_session(agent, pid):
+def running_session(agent, pid, labels):
     """The session the agent process runs, or None if it can't be told."""
     try:
+        if agent == "opencode":
+            note = json.loads(labels.get("agent-resume") or "{}")
+            if isinstance(note, dict) and note.get("agent") == "opencode" and note.get("pid") == pid:
+                session = note.get("session")
+                return session if isinstance(session, str) and ID["opencode"].match(session) else None
         if agent == "claude":
             with open(os.path.join(home, ".claude", "sessions", f"{pid}.json")) as f:
                 return json.load(f).get("sessionId")
@@ -106,13 +112,13 @@ for term in listing.get("terminals", []):
         continue
     live = t.get("state") == "live"
     fg = t.get("foreground") or {}
+    labels = t.get("labels") or {}
     # Any terminal can run a session, labelled or not.
     for a, prog in PROGRAM.items():
         if live and fg.get("name") == prog and fg.get("pid"):
-            sid_now = running_session(a, fg["pid"])
+            sid_now = running_session(a, fg["pid"], labels)
             if sid_now:
                 running.add(sid_now)
-    labels = t.get("labels") or {}
     if not any(k in labels for k in KEYS):
         continue
     sid, agent = labels.get("agent-sleep", ""), labels.get("agent-sleep.agent", "")
@@ -126,7 +132,7 @@ for term in listing.get("terminals", []):
         print(f"{addr}: unknown agent {agent!r}, labels left in place", file=sys.stderr)
         continue
     labelled.append(addr)
-    if not UUID.match(sid):
+    if agent not in ID or not ID[agent].match(sid):
         continue  # not a session of ours, or tampered with: nothing to save
     # The same session can sit on a finished terminal and a live one: keep the live one.
     if sid in saved and not live:

@@ -3,8 +3,10 @@
 # list of a layout. Herdr's own layouts are read-only, so a shipped one
 # (main, terminals, win98) is first duplicated as "<name>-sleep".
 #
-# Usage: ./install.sh [--fit] [layout]
+# Usage: ./install.sh [--fit] [--props JSON] [layout]
 #   layout  default: the layout shown now
+#   --props the Sleeping block's settings, e.g. '{"agents":["opencode"]}'
+#           (see the README); keys given replace the block's own
 #   --fit   size the Agents and Sleeping lists to their rows (resizes the
 #           Agents block; your own sizes for those two blocks are replaced)
 # Needs: the Herdr app running, python3.
@@ -17,16 +19,27 @@ shipped=(main terminals win98)
 
 fit=false
 layout=""
-for arg in "$@"; do
+props="{}"
+while [ $# -gt 0 ]; do
+  arg="$1"
+  shift
   case "$arg" in
     --fit) fit=true ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    --props)
+      [ $# -gt 0 ] || { echo "--props needs a JSON object" >&2; exit 1; }
+      props="$1"
+      shift ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) layout="$arg" ;;
   esac
 done
 
 command -v herdr-app >/dev/null || { echo "herdr-app not found in PATH" >&2; exit 1; }
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
+# The block's `props` alone: a whole block pasted here would nest them, and
+# the mod would silently run with its defaults.
+python3 -c 'import json,sys; p = json.loads(sys.argv[1]); sys.exit(not isinstance(p, dict) or bool({"mod", "content", "props"} & p.keys()))' "$props" 2>/dev/null \
+  || { echo "--props takes the block's props object, e.g. '{\"agents\":[\"opencode\"]}'" >&2; exit 1; }
 herdr-app status >/dev/null 2>&1 || { echo "Start the Herdr app first" >&2; exit 1; }
 
 # 0. The layout must have an Agents block (or the Sleeping one already),
@@ -92,16 +105,19 @@ file="$app_home/layouts/$layout.json"
 mkdir -p "$backups"
 cp "$file" "$backups/$layout.json"
 
-python3 - "$file" "$fit" <<'EOF'
+python3 - "$file" "$fit" "$props" <<'EOF'
 import json, os, shutil, sys, tempfile
 
 path, fit = sys.argv[1], sys.argv[2] == "true"
 with open(path) as f:
     doc = json.load(f)
 
-block = {"id": "agent-sleep", "type": "block", "size": {"weight": 0.5}, "content": {"mod": "agent-sleep"}}
+props = json.loads(sys.argv[3])
 if fit:
-    block["content"]["props"] = {"fit": True}
+    props["fit"] = True
+block = {"id": "agent-sleep", "type": "block", "size": {"weight": 0.5}, "content": {"mod": "agent-sleep"}}
+if props:
+    block["content"]["props"] = props
 
 def find(node):
     if node.get("id") == "agent-sleep":
@@ -124,11 +140,12 @@ def insert(node):
 
 existing = find(doc)
 if existing:
-    if not fit or existing.get("content", {}).get("props", {}).get("fit") is True:
+    own = existing.get("content", {}).get("props", {})
+    if all(own.get(k) == v for k, v in props.items()):
         print(f"{path}: already has the Sleeping list")
         sys.exit(0)
-    existing.setdefault("content", {}).setdefault("props", {})["fit"] = True
-    print(f"{path}: fit turned on for the Sleeping list")
+    existing.setdefault("content", {})["props"] = {**own, **props}
+    print(f"{path}: Sleeping list settings updated")
 elif not insert(doc):
     sys.exit(f"{path}: no Agents block found. Add this block where you want the list:\n{json.dumps(block)}")
 else:

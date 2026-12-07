@@ -1,0 +1,72 @@
+  ┃
+  ┃  Reply with exactly: ok
+  ┃
+
+     ok
+
+     Build · Sonnet 5.5 · 981ms · 181.8 tok/s
+
+
+                                                                          Search commands                                  esc
+
+                                                                          Suggested
+                                                                      ┃   Switch session                              ctrl+x l
+                                                                          New session                                 ctrl+x n
+                                                                          Switch model                                ctrl+x m
+                                                                          Open settings
+
+                                                                          Prompt
+                                                                          Queue prompt                            ctrl+x enter
+                                                                          Skills
+
+                                                                          Session
+                                                                          Open editor                                 ctrl+x e
+                                                                          Manage workspaces
+                                                                          Ask a side question One-shot answer from the session
+                                                                          Rename session                                ctrl+r
+                                                                          Jump to message                             ctrl+x g
+                                                                          Fork session
+                                                                          Compact session                             ctrl+x c
+                                                                          Undo previous message                       ctrl+x u
+                                                                          Verbosity: Low
+                                                                          Copy last assistant message                 ctrl+x y
+                                                                          Copy session ID
+                                                                          Copy session transcript
+                                                                          Export session transcript                   ctrl+x x
+                                                                          Toggle subagent picker                             ↓
+                                                                          Show sidebar                                ctrl+x b
+                                                                          Show terminal pane                          ctrl+x t
+                                                                          Select terminal                             ctrl+x ↓
+                                                                          New terminal
+                                                                          Switch session                              ctrl+x l
+                                                                          New session                                 ctrl+x n
+                                                                          Clear session
+                                                                          Open session or project                       ctrl+o
+
+                                                                          VCS
+                                                                          Open diff viewer
+
+                                                                          System
+                                                                          Usage statistics
+                                                                          Plugins
+                                                                          Show release highlights
+                                                                          Open settings
+                                                                          View status                                 ctrl+x s
+                                                                          Update OpenCode
+                                                                          Pair device
+                                                                          Restart service
+                                                                          Reload configuration
+                                                                          View debug info
+                                                                          Switch theme
+                                                                          Help
+                                                                          Open docs
+                                                                          Exit the app                ctrl+c, ctrl+d, ctrl+x q
+                                                                          Toggle console
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · Sonnet 5.5 Claude Agent · max
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /home/me/demo    ctrl+p commands
